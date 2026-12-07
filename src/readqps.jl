@@ -316,7 +316,7 @@ function read_card!(card::MPSCard{FixedMPS}, ln::String)
     if card.f1 == "NAME"
       card.f2 = l >= 15 ? String(strip(ln[15:end])) : (length(s) >= 2 ? String(s[2]) : "")
       card.nfields = 2
-    elseif card.f1 == "OBJSENSE" && length(s) >= 2
+    elseif card.f1 == "OBJSENSE" && length(s) >= 2 && !startswith(s[2], '$')
       card.f2 = String(s[2])
       card.nfields = 2
     elseif card.f1 == "OBJECT"
@@ -428,7 +428,7 @@ function read_card!(card::MPSCard{FreeMPS}, ln::String)
     if card.f1 == "NAME"
       card.f2 = length(s) >= 2 ? s[2] : ""
       card.nfields = 2
-    elseif card.f1 == "OBJSENSE" && length(s) >= 2
+    elseif card.f1 == "OBJSENSE" && length(s) >= 2 && !startswith(s[2], '$')
       card.f2 = String(s[2])
       card.nfields = 2
     elseif card.f1 == "OBJECT"
@@ -487,14 +487,16 @@ function read_card!(card::MPSCard{FreeMPS}, ln::String)
   return card
 end
 
-function _parse_objsense(token::AbstractString)
-  u = uppercase(strip(token))
+function _parse_objsense(raw::AbstractString)
+  tokens = split(raw)
+  isempty(tokens) && error("Empty objective sense line")
+  u = uppercase(tokens[1])
   if u == "MIN" || u == "MINIMIZE"
     return :min
   elseif u == "MAX" || u == "MAXIMIZE"
     return :max
   else
-    error("Unrecognized objective sense: $token")
+    error("Unrecognized objective sense: $(tokens[1])")
   end
 end
 
@@ -965,6 +967,17 @@ function readqps(::Type{T}, filename::AbstractString; mpsformat::Symbol = :free)
   end
 end
 
+function _maybe_seekstart(qps::IO)
+  try
+    seekstart(qps)
+  catch err
+    if !(err isa MethodError || err isa ArgumentError || err isa SystemError)
+      rethrow()
+    end
+  end
+  return nothing
+end
+
 readqps(qps::IO; mpsformat::Symbol = :free) = readqps(Float64, qps; mpsformat = mpsformat)
 
 function readqps(::Type{T}, qps::IO; mpsformat::Symbol = :free) where {T <: Real}
@@ -999,7 +1012,7 @@ function readqps(::Type{T}, qps::IO; mpsformat::Symbol = :free) where {T <: Real
   lvar_has_bnd = Bool[]
   uvar_has_bnd = Bool[]
 
-  (qps isa IOStream || qps isa IOBuffer) && seekstart(qps)
+  _maybe_seekstart(qps)
   while !eof(qps)
     line = readline(qps)
     read_card!(card, line)
